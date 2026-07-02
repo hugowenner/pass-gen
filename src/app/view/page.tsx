@@ -1,12 +1,8 @@
+"use client";
+
 import PasswordViewer from "@/components/PasswordViewer";
 
-interface ViewPageProps {
-  params: Promise<{ token: string }>;
-}
-
-export default async function ViewPage({ params }: ViewPageProps) {
-  const { token } = await params;
-
+export default function ViewPage() {
   return (
     <main className="relative flex min-h-screen flex-col items-center overflow-hidden px-4 py-16 sm:py-20">
       <div className="pointer-events-none absolute inset-x-0 top-[-10%] -z-10 h-[420px] bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-brand-600/25 via-transparent to-transparent blur-3xl" />
@@ -24,7 +20,7 @@ export default async function ViewPage({ params }: ViewPageProps) {
           </p>
         </header>
 
-        <PasswordViewer token={token} />
+        <PasswordViewer />
       </div>
     </main>
   );

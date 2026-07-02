@@ -10,10 +10,6 @@ import {
 } from "@/lib/crypto";
 import Toast, { ToastState } from "@/components/Toast";
 
-interface PasswordViewerProps {
-  token: string;
-}
-
 type ViewState =
   | { status: "loading" }
   | { status: "invalid" }
@@ -32,21 +28,29 @@ function Spinner() {
   );
 }
 
-export default function PasswordViewer({ token }: PasswordViewerProps) {
+export default function PasswordViewer() {
   const [state, setState] = useState<ViewState>({ status: "loading" });
   const [revealed, setRevealed] = useState(false);
   const [revealing, setRevealing] = useState(false);
   const [copied, setCopied] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [toast, setToast] = useState<ToastState | null>(null);
+  const [hideCountdown, setHideCountdown] = useState<number | null>(null);
 
   function notify(kind: ToastState["kind"], message: string) {
     setToast({ kind, message });
     setTimeout(() => setToast(null), 2600);
   }
 
+  // 1. Obter o token do hash da URL no cliente
   useEffect(() => {
-    revealSharedPassword(token)
+    const hash = window.location.hash.replace(/^#/, "");
+    if (!hash) {
+      setState({ status: "invalid" });
+      return;
+    }
+
+    revealSharedPassword(hash)
       .then((result) => {
         if (result.expired) {
           setState({ status: "expired", empresa: result.empresa });
@@ -61,13 +65,47 @@ export default function PasswordViewer({ token }: PasswordViewerProps) {
         }
       })
       .catch(() => setState({ status: "invalid" }));
-  }, [token]);
+  }, []);
 
+  // 2. Monitorar e verificar ativamente a expiração da senha
   useEffect(() => {
     if (state.status !== "ready") return;
-    const id = setInterval(() => setNow(Date.now()), 30000);
+
+    const id = setInterval(() => {
+      const currentNow = Date.now();
+      setNow(currentNow);
+
+      if (currentNow - state.createdAt > EXPIRATION_MS) {
+        // Zera o estado da senha imediatamente ao expirar em tempo de execução
+        setState({ status: "expired", empresa: state.empresa });
+        setRevealed(false);
+      }
+    }, 5000); // Verifica a expiração a cada 5 segundos
+
     return () => clearInterval(id);
-  }, [state.status]);
+  }, [state]);
+
+  // 3. Temporizador de auto-ocultação da senha (30 segundos)
+  useEffect(() => {
+    if (!revealed) {
+      setHideCountdown(null);
+      return;
+    }
+
+    setHideCountdown(30);
+    const interval = setInterval(() => {
+      setHideCountdown((prev) => {
+        if (prev === null || prev <= 1) {
+          clearInterval(interval);
+          setRevealed(false);
+          return null;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [revealed]);
 
   function handleReveal() {
     setRevealing(true);
@@ -77,11 +115,26 @@ export default function PasswordViewer({ token }: PasswordViewerProps) {
     }, 350);
   }
 
+  function handleHide() {
+    setRevealed(false);
+  }
+
   async function handleCopy(senha: string) {
     const ok = await copyClipboard(senha);
     if (ok) {
       setCopied(true);
+      notify("success", "Senha copiada! Será apagada do clipboard em 30s.");
       setTimeout(() => setCopied(false), 1800);
+
+      // Limpeza agendada do clipboard após 30 segundos
+      setTimeout(async () => {
+        try {
+          await copyClipboard("");
+          notify("success", "Clipboard limpo por segurança.");
+        } catch {
+          // Falha aceitável caso a página perca o foco
+        }
+      }, 30000);
     } else {
       notify("error", "Não foi possível copiar.");
     }
@@ -148,12 +201,26 @@ export default function PasswordViewer({ token }: PasswordViewerProps) {
                 👁 Mostrar senha
               </button>
             ) : (
-              <button
-                onClick={() => handleCopy(state.senha)}
-                className="w-full rounded-xl bg-brand-600 py-3 text-sm font-semibold text-white shadow-lg shadow-brand-600/20 transition hover:bg-brand-500 hover:shadow-brand-500/30 active:scale-[0.99]"
-              >
-                {copied ? "✓ Senha copiada" : "Copiar"}
-              </button>
+              <div className="flex gap-2.5">
+                <button
+                  onClick={handleHide}
+                  className="flex-1 rounded-xl border border-slate-700 bg-slate-800/60 py-3 text-sm font-medium text-slate-200 transition hover:bg-slate-800 active:scale-[0.99]"
+                >
+                  👁 Ocultar
+                </button>
+                <button
+                  onClick={() => handleCopy(state.senha)}
+                  className="flex-1 rounded-xl bg-brand-600 py-3 text-sm font-semibold text-white shadow-lg shadow-brand-600/20 transition hover:bg-brand-500 hover:shadow-brand-500/30 active:scale-[0.99]"
+                >
+                  {copied ? "✓ Copiada" : "Copiar"}
+                </button>
+              </div>
+            )}
+
+            {revealed && hideCountdown !== null && (
+              <p className="text-center text-xs text-slate-500">
+                ⏱️ A senha será ocultada automaticamente em {hideCountdown}s.
+              </p>
             )}
 
             <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/40 px-4 py-3 text-xs">
