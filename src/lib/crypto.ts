@@ -1,10 +1,5 @@
-/**
- * Criptografia e geração do link de compartilhamento.
- * Tudo acontece no navegador via Web Crypto API — não há backend, banco de
- * dados ou login. A senha só existe dentro do token criptografado do link.
- */
+/** Decodificação de links legados e utilitários compartilhados. */
 
-const IV_LENGTH = 12; // bytes recomendado para AES-GCM
 const MINUTE_MS = 60_000;
 export const DEFAULT_LINK_DURATION_MINUTES = 24 * 60;
 
@@ -36,15 +31,6 @@ export interface RevealResult {
   expired: boolean;
 }
 
-function bufferToBase64(buffer: ArrayBuffer | Uint8Array): string {
-  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-  let binary = "";
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  return btoa(binary);
-}
-
 function base64ToBuffer(base64: string): Uint8Array {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
@@ -54,77 +40,12 @@ function base64ToBuffer(base64: string): Uint8Array {
   return bytes;
 }
 
-function toUrlSafeBase64(base64: string): string {
-  return base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
 function fromUrlSafeBase64(input: string): string {
   let base64 = input.replace(/-/g, "+").replace(/_/g, "/");
   while (base64.length % 4 !== 0) {
     base64 += "=";
   }
   return base64;
-}
-
-/**
- * Criptografa a senha (empresa + identificação + senha + data de criação)
- * com AES-256-GCM e retorna um token pronto para ir na URL (/view#TOKEN).
- */
-export async function createShareLink(
-  empresa: string,
-  identificacao: string,
-  senha: string,
-  durationMinutes: LinkDurationMinutes = DEFAULT_LINK_DURATION_MINUTES
-): Promise<{ token: string; createdAt: number; expiresAt: number }> {
-  const payload: SharedPassword = {
-    empresa: empresa.trim() || "Sem nome",
-    identificacao: identificacao.trim(),
-    senha,
-    createdAt: Date.now(),
-    durationMinutes,
-  };
-
-  let iv: Uint8Array | null = null;
-  let plaintext: Uint8Array | null = null;
-  let ciphertext: ArrayBuffer | null = null;
-  let rawKey: ArrayBuffer | null = null;
-  let json: Uint8Array | null = null;
-
-  try {
-    const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, [
-      "encrypt",
-      "decrypt",
-    ]);
-    iv = crypto.getRandomValues(new Uint8Array(IV_LENGTH));
-    plaintext = new TextEncoder().encode(JSON.stringify(payload));
-
-    ciphertext = await crypto.subtle.encrypt(
-      { name: "AES-GCM", iv: iv as BufferSource },
-      key,
-      plaintext as BufferSource
-    );
-    rawKey = await crypto.subtle.exportKey("raw", key);
-
-    const token = {
-      k: bufferToBase64(rawKey),
-      iv: bufferToBase64(iv),
-      c: bufferToBase64(ciphertext),
-    };
-
-    json = new TextEncoder().encode(JSON.stringify(token));
-    return {
-      token: toUrlSafeBase64(bufferToBase64(json)),
-      createdAt: payload.createdAt,
-      expiresAt: payload.createdAt + durationMinutes * MINUTE_MS,
-    };
-  } finally {
-    // Sobrescrever buffers na memória por razões de segurança
-    if (iv) iv.fill(0);
-    if (plaintext) plaintext.fill(0);
-    if (rawKey) new Uint8Array(rawKey).fill(0);
-    if (ciphertext) new Uint8Array(ciphertext).fill(0);
-    if (json) json.fill(0);
-  }
 }
 
 /**

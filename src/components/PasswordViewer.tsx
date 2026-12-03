@@ -7,6 +7,7 @@ import {
   formatRemaining,
   revealSharedPassword,
 } from "@/lib/crypto";
+import { fetchShare } from "@/lib/share";
 import PasswordMask from "@/components/PasswordMask";
 import Toast, { ToastState } from "@/components/Toast";
 import {
@@ -16,18 +17,19 @@ import {
   IconCopy,
   IconEye,
   IconEyeOff,
-  IconLock,
 } from "@/components/Icons";
 
 type ViewState =
   | { status: "loading" }
   | { status: "invalid" }
+  | { status: "unavailable" }
+  | { status: "retired" }
   | { status: "expired"; empresa: string }
   | {
       status: "ready";
       empresa: string;
       identificacao: string;
-      senha: string;
+      access: { legacyPassword: string } | { token: string; deadline: number; wallDeadline: number };
       createdAt: number;
       expiresAt: number;
     };
@@ -43,9 +45,11 @@ function Spinner() {
 
 export default function PasswordViewer() {
   const [state, setState] = useState<ViewState>({ status: "loading" });
-  const [revealed, setRevealed] = useState(false);
+  const [revealedPassword, setRevealedPassword] = useState<string | null>(null);
+  const [loadingPassword, setLoadingPassword] = useState(false);
+  const revealed = revealedPassword !== null;
   const [copied, setCopied] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
+  const [remainingMs, setRemainingMs] = useState(0);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [hideCountdown, setHideCountdown] = useState<number | null>(null);
   const visibilityButtonRef = useRef<HTMLButtonElement>(null);
@@ -61,51 +65,99 @@ export default function PasswordViewer() {
     return () => clearTimeout(timeout);
   }, [toast]);
 
-  // 1. Obter o token do hash da URL no cliente
   useEffect(() => {
-    const hash = window.location.hash.replace(/^#/, "");
-    if (!hash) {
+    const token = window.location.hash.slice(1);
+    const controller = new AbortController();
+    if (!token) {
       setState({ status: "invalid" });
       return;
     }
 
-    revealSharedPassword(hash)
-      .then((result) => {
-        if (result.expired) {
-          setState({ status: "expired", empresa: result.empresa });
-        } else {
+    if (token.startsWith("s1_")) {
+      setState({ status: "retired" });
+      return;
+    }
+
+    if (token.startsWith("s2_")) {
+      fetchShare(token, "status", controller.signal)
+        .then((result) => {
+          if (controller.signal.aborted) return;
+          if (!result || result.remainingMs <= 0) {
+            setState({ status: "expired", empresa: "" });
+            return;
+          }
+          setRemainingMs(result.remainingMs);
           setState({
             status: "ready",
             empresa: result.empresa,
             identificacao: result.identificacao,
-            senha: result.senha,
             createdAt: result.createdAt,
             expiresAt: result.expiresAt,
+            access: {
+              token,
+              deadline: performance.now() + result.remainingMs,
+              wallDeadline: Date.now() + result.remainingMs,
+            },
           });
-        }
-      })
-      .catch(() => setState({ status: "invalid" }));
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setState({ status: "unavailable" });
+        });
+    } else {
+      revealSharedPassword(token)
+        .then((result) => {
+          if (controller.signal.aborted) return;
+          if (result.expired) {
+            setState({ status: "expired", empresa: result.empresa });
+            return;
+          }
+          setRemainingMs(result.expiresAt - Date.now());
+          setState({
+            status: "ready",
+            empresa: result.empresa,
+            identificacao: result.identificacao,
+            createdAt: result.createdAt,
+            expiresAt: result.expiresAt,
+            access: { legacyPassword: result.senha },
+          });
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setState({ status: "invalid" });
+        });
+    }
+
+    return () => controller.abort();
   }, []);
 
-  const checkExpiration = useCallback(() => {
-    if (state.status !== "ready") return true;
-    const currentNow = Date.now();
-    setNow(currentNow);
-    if (currentNow < state.expiresAt) return false;
-
-    setState({ status: "expired", empresa: state.empresa });
-    setRevealed(false);
-    return true;
+  const timeRemaining = useCallback(() => {
+    if (state.status !== "ready") return 0;
+    const { access, expiresAt } = state;
+    return "token" in access
+      ? Math.min(access.deadline - performance.now(), access.wallDeadline - Date.now())
+      : expiresAt - Date.now();
   }, [state]);
 
+  const expire = useCallback(() => {
+    if (state.status !== "ready") return;
+    setRevealedPassword(null);
+    setState({ status: "expired", empresa: state.empresa });
+  }, [state]);
+
+  const checkExpiration = useCallback(() => {
+    const remaining = timeRemaining();
+    setRemainingMs(remaining);
+    if (remaining > 0) return false;
+    expire();
+    return true;
+  }, [expire, timeRemaining]);
+
   useEffect(() => {
-    if (state.status !== "ready" || checkExpiration()) return;
+    if (state.status !== "ready") return;
 
     let timeout: ReturnType<typeof setTimeout>;
     function checkAndSchedule() {
       clearTimeout(timeout);
-      if (state.status !== "ready" || checkExpiration()) return;
-      timeout = setTimeout(checkAndSchedule, Math.max(0, state.expiresAt - Date.now()));
+      if (!checkExpiration()) timeout = setTimeout(checkAndSchedule, Math.ceil(timeRemaining()));
     }
 
     checkAndSchedule();
@@ -121,7 +173,33 @@ export default function PasswordViewer() {
       window.removeEventListener("focus", checkAndSchedule);
       window.removeEventListener("pageshow", checkAndSchedule);
     };
-  }, [state, checkExpiration]);
+  }, [state.status, checkExpiration, timeRemaining]);
+
+  async function togglePassword() {
+    if (state.status !== "ready" || loadingPassword || checkExpiration()) return;
+    if (revealed) {
+      setRevealedPassword(null);
+      return;
+    }
+    if ("legacyPassword" in state.access) {
+      setRevealedPassword(state.access.legacyPassword);
+      return;
+    }
+
+    setLoadingPassword(true);
+    try {
+      const result = await fetchShare(state.access.token, "reveal");
+      if (!result || result.remainingMs <= 0) {
+        expire();
+      } else if (!checkExpiration() && typeof result.senha === "string") {
+        setRevealedPassword(result.senha);
+      }
+    } catch {
+      notify("error", "Não foi possível revelar a senha. Tente novamente.");
+    } finally {
+      setLoadingPassword(false);
+    }
+  }
 
   // 3. Temporizador de auto-ocultação da senha (30 segundos)
   useEffect(() => {
@@ -130,10 +208,11 @@ export default function PasswordViewer() {
       return;
     }
 
-    const deadline = Date.now() + 30_000;
+    const deadline = performance.now() + 30_000;
+    const wallDeadline = Date.now() + 30_000;
     setHideCountdown(30);
     function updateVisibility() {
-      const remaining = deadline - Date.now();
+      const remaining = Math.min(deadline - performance.now(), wallDeadline - Date.now());
       if (remaining > 0) {
         setHideCountdown(Math.ceil(remaining / 1000));
         return;
@@ -142,7 +221,7 @@ export default function PasswordViewer() {
       if (document.activeElement === copyButtonRef.current) {
         visibilityButtonRef.current?.focus();
       }
-      setRevealed(false);
+      setRevealedPassword(null);
     }
     const interval = setInterval(updateVisibility, 1000);
     const timeout = setTimeout(updateVisibility, 30_000);
@@ -177,14 +256,22 @@ export default function PasswordViewer() {
     );
   }
 
-  if (state.status === "invalid") {
+  if (state.status === "retired") {
+    return (
+      <div role="status" className="ramo-glass-card rounded-2xl p-5 text-sm text-ramo-muted">
+        Este link usa o formato antigo de armazenamento e deixou de funcionar. Solicite um novo link.
+      </div>
+    );
+  }
+
+  if (state.status === "invalid" || state.status === "unavailable") {
     return (
       <div
         role="alert"
         className="animate-fade-up flex items-center justify-center gap-2.5 rounded-2xl border border-ramo-critical/40 bg-ramo-critical/10 p-8 text-sm font-medium text-ramo-critical-text"
       >
         <IconAlert className="h-5 w-5 shrink-0" />
-        <span>Link inválido ou corrompido.</span>
+        <span>{state.status === "invalid" ? "Link inválido ou corrompido." : "Não foi possível consultar o link. Tente novamente."}</span>
       </div>
     );
   }
@@ -192,23 +279,20 @@ export default function PasswordViewer() {
   return (
     <div className="space-y-4">
       <section className="animate-fade-up ramo-glass-card rounded-2xl p-5 sm:p-6">
-        <h2 className="mb-5 flex items-center gap-2 text-base font-semibold text-ramo-fg">
-          <IconLock className="h-4 w-4 shrink-0 text-ramo-lime" />
-          <span>Senha protegida</span>
-        </h2>
-
-        <dl className="mb-5 divide-y divide-ramo-border rounded-xl border border-ramo-border bg-ramo-bg/70 text-sm">
-          <div className="flex items-center justify-between gap-4 px-4 py-3">
-            <dt className="text-ramo-muted">Empresa</dt>
-            <dd className="truncate font-medium text-ramo-fg">{state.empresa}</dd>
-          </div>
-          {state.status === "ready" && state.identificacao && (
+        {state.empresa && (
+          <dl className="mb-5 divide-y divide-ramo-border rounded-xl border border-ramo-border bg-ramo-bg/70 text-sm">
             <div className="flex items-center justify-between gap-4 px-4 py-3">
-              <dt className="text-ramo-muted">Identificação</dt>
-              <dd className="truncate font-medium text-ramo-fg">{state.identificacao}</dd>
+              <dt className="text-ramo-muted">Empresa</dt>
+              <dd className="truncate font-medium text-ramo-fg">{state.empresa}</dd>
             </div>
-          )}
-        </dl>
+            {state.status === "ready" && state.identificacao && (
+              <div className="flex items-center justify-between gap-4 px-4 py-3">
+                <dt className="text-ramo-muted">Identificação</dt>
+                <dd className="truncate font-medium text-ramo-fg">{state.identificacao}</dd>
+              </div>
+            )}
+          </dl>
+        )}
 
         {state.status === "expired" ? (
           <div
@@ -225,7 +309,7 @@ export default function PasswordViewer() {
                 Senha
               </label>
               <code className="block break-all rounded-xl border border-ramo-border-strong bg-ramo-bg px-4 py-3.5 font-mono text-base leading-relaxed tracking-wide text-ramo-lime sm:text-lg">
-                {revealed ? state.senha : <PasswordMask />}
+                {revealedPassword ?? <PasswordMask />}
               </code>
             </div>
 
@@ -233,9 +317,8 @@ export default function PasswordViewer() {
               <button
                 ref={visibilityButtonRef}
                 type="button"
-                onClick={() => {
-                  if (!checkExpiration()) setRevealed((visible) => !visible);
-                }}
+                onClick={togglePassword}
+                aria-disabled={loadingPassword}
                 className={"ramo-press inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-[10px] px-4 text-sm font-semibold transition " + (
                   revealed
                     ? "border border-ramo-border-strong bg-ramo-raised text-ramo-fg hover:border-ramo-faint hover:bg-[#262626]"
@@ -249,7 +332,7 @@ export default function PasswordViewer() {
                 <button
                   type="button"
                   ref={copyButtonRef}
-                  onClick={() => handleCopy(state.senha)}
+                  onClick={() => { if (revealedPassword !== null) void handleCopy(revealedPassword); }}
                   className={`ramo-press inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-[10px] px-4 text-sm font-semibold transition ${
                     copied
                       ? "border border-ramo-success/50 bg-ramo-success/15 text-ramo-success"
@@ -285,7 +368,7 @@ export default function PasswordViewer() {
                   <span>Visualização disponível por</span>
                 </span>
                 <span className="tabular mt-0.5 block font-medium text-ramo-fg">
-                  {formatRemaining(state.expiresAt - now)}
+                  {formatRemaining(remainingMs)}
                 </span>
               </div>
               <div className="min-[360px]:text-right">
@@ -297,7 +380,9 @@ export default function PasswordViewer() {
             </div>
           </div>
         )}
-        <p className="mt-4 text-xs leading-relaxed text-ramo-muted">Mesmo após o prazo de visualização no site, uma cópia do link completo permite recuperar a senha. Trate o link como uma credencial.</p>
+        <p className="mt-4 text-xs leading-relaxed text-ramo-muted">Links novos deixam de fornecer a senha após o prazo. A expiração não apaga senhas já copiadas.
+          Links legados que levavam a chave na URL ainda permitem recuperar a senha. Para protegê-la,
+          gere outra senha e compartilhe um link novo. Trate o link como uma credencial.</p>
       </section>
 
       <Toast toast={toast} />

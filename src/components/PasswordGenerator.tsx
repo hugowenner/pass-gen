@@ -7,11 +7,11 @@ import {
   LINK_DURATIONS,
   type LinkDurationMinutes,
   copyClipboard,
-  createShareLink,
   formatDateTime,
   formatRemaining,
   truncateLink,
 } from "@/lib/crypto";
+import { createShareLink } from "@/lib/share";
 import QRCode from "@/components/QRCode";
 import PasswordMask from "@/components/PasswordMask";
 import Toast, { ToastState } from "@/components/Toast";
@@ -101,7 +101,7 @@ export default function PasswordGenerator() {
   const [symbols, setSymbols] = useState(true);
 
   const [senha, setSenha] = useState<string | null>(null);
-  const [revealed, setRevealed] = useState(true);
+  const [revealed, setRevealed] = useState(false);
   const [durationMinutes, setDurationMinutes] = useState<LinkDurationMinutes>(DEFAULT_LINK_DURATION_MINUTES);
   const [sharedLink, setSharedLink] = useState<{
     url: string;
@@ -154,7 +154,7 @@ export default function PasswordGenerator() {
         symbolsCharset: DEFAULT_SYMBOLS,
       });
       setSenha(password);
-      setRevealed(true);
+      setRevealed(false);
       setSharedLink(null);
     } catch (err) {
       notify("error", err instanceof Error ? err.message : "Erro ao gerar senha.");
@@ -185,7 +185,7 @@ export default function PasswordGenerator() {
   function handleReset() {
     setSenha(null);
     setSharedLink(null);
-    setRevealed(true);
+    setRevealed(false);
   }
 
   async function handleCopy(field: "senha" | "link", value: string) {
@@ -243,7 +243,7 @@ export default function PasswordGenerator() {
             Gerador de senhas
           </h1>
           <p className="mt-0.5 text-sm text-ramo-muted">
-            Gere senhas fortes e compartilhe via link criptografado no navegador.
+            Gere senhas fortes e compartilhe por um link com prazo de acesso.
           </p>
         </div>
         <StepIndicator step={step} />
@@ -335,6 +335,7 @@ export default function PasswordGenerator() {
                   Nome da empresa
                 </label>
                 <input
+                  maxLength={160}
                   id="empresa-input"
                   type="text"
                   value={empresa}
@@ -353,6 +354,7 @@ export default function PasswordGenerator() {
                   <span className="font-normal text-ramo-faint">(opcional)</span>
                 </label>
                 <input
+                  maxLength={160}
                   id="identificacao-input"
                   type="text"
                   value={identificacao}
@@ -390,6 +392,7 @@ export default function PasswordGenerator() {
           <button
             type="button"
             onClick={handleGenerate}
+            disabled={creatingLink}
             className="ramo-press flex h-11 w-full items-center justify-center gap-2 rounded-[10px] bg-ramo-lime px-5 text-sm font-semibold text-ramo-ink shadow-sm transition hover:bg-ramo-lime-hover"
           >
             <IconRefresh className="h-4 w-4 shrink-0" />
@@ -482,11 +485,11 @@ export default function PasswordGenerator() {
                 ) : (
                   <IconLock className="h-4 w-4 shrink-0 text-ramo-lime" />
                 )}
-                <span>{creatingLink ? "Criptografando..." : "Criar link"}</span>
+                <span>{creatingLink ? "Criando link..." : "Criar link"}</span>
               </button>
               <p className="flex items-center justify-center gap-1.5 text-center text-xs text-ramo-muted">
                 <IconLock className="h-3.5 w-3.5 shrink-0 text-ramo-faint" />
-                <span>O link contém os dados necessários para recuperar a senha.</span>
+                <span>Após o prazo, o link deixa de fornecer a senha.</span>
               </p>
             </div>
           )}
@@ -542,8 +545,8 @@ export default function PasswordGenerator() {
             </button>
 
             <p className="text-xs leading-relaxed text-ramo-muted">A visualização no site expira em {sharedLink.durationLabel}.
-              Mesmo depois desse prazo, uma cópia do link completo permite recuperar a senha.
-              Trate o link como uma credencial.</p>
+              A expiração não apaga senhas já copiadas. Trate o link como uma credencial.
+              Links legados que levavam a chave na URL ainda permitem recuperar a senha. Nesse caso, gere outra senha e compartilhe um link novo.</p>
 
             <div className="grid grid-cols-1 gap-3 rounded-xl border border-ramo-border bg-ramo-bg/70 px-4 py-3 text-xs min-[360px]:grid-cols-2">
               <div>
