@@ -5,7 +5,7 @@ Aplicação web simples para **gerar uma senha e compartilhar por link**, sem ba
 ## Como funciona
 
 1. Você preenche empresa/tamanho/opções e clica em **"Gerar senha"**.
-2. Clica em **"Criar Link"** — a senha (empresa, senha e data de criação) é criptografada no navegador com **AES-256-GCM** e vira um token na URL: `/view/TOKEN`.
+2. Clica em **"Criar Link"** — a senha (empresa, senha e data de criação) é criptografada no navegador com **AES-256-GCM** e vira um token na URL: `/view#TOKEN`.
 3. Você copia e envia o link para outra pessoa.
 4. Essa pessoa abre o link, vê a empresa e a senha oculta, e clica em **"👁 Mostrar senha"** para revelar (sem precisar de senha ou chave extra).
 5. O link **expira sozinho em 24 horas** — depois disso a página mostra "Este link expirou." e a senha nunca é exibida.
@@ -31,8 +31,7 @@ src/
     page.tsx           # página inicial (gerador)
     globals.css
     view/
-      [token]/
-        page.tsx       # página de visualização (/view/TOKEN)
+      page.tsx         # página de visualização (/view#TOKEN)
   components/
     PasswordGenerator.tsx
     PasswordViewer.tsx
@@ -52,62 +51,6 @@ npm run dev
 ```
 
 Acesse [http://localhost:3000](http://localhost:3000).
-
-## Download Center (Sprint 1)
-
-A nova tela do Download Center está disponível em:
-
-- [http://localhost:3000/download-center](http://localhost:3000/download-center)
-
-Ela inclui cadastro de links, pesquisa instantânea, filtros por categoria, ordenação (nome, mais recentes e favoritos), cards com botão abrir/copiar e suporte a favoritos/tags.
-
-### Banco de dados (Prisma + PostgreSQL)
-
-1. Configure a variável `DATABASE_URL` para seu PostgreSQL.
-2. Gere o client Prisma:
-
-```bash
-npm run db:generate
-```
-
-3. Execute as migrations:
-
-```bash
-npm run db:migrate
-```
-
-4. Popule com dados iniciais (categorias e links de exemplo):
-
-```bash
-npm run db:seed
-```
-
-## Ferramentas / Toolbox (Sprint 2)
-
-Nova área com menu lateral **Ferramentas** e implementação inicial do **JSON Formatter**:
-
-- [http://localhost:3000/ferramentas/json-formatter](http://localhost:3000/ferramentas/json-formatter)
-
-Funcionalidades da Sprint 2:
-
-- Formatar JSON
-- Minificar JSON
-- Validar JSON
-- Exibir erro de sintaxe
-- Copiar resultado
-- Limpar campos
-
-Nesta sprint, não há persistência em banco para o JSON Formatter.
-
-## Toolbox Core (Sprint 3)
-
-Arquitetura base criada para padronizar todas as ferramentas:
-
-- `src/tools/registry.ts`: catálogo central com contrato `Tool`
-- `src/components/tools/ToolLayout.tsx`: layout obrigatório único (input/output, copiar, limpar, loading, erro)
-- `src/hooks/useToolState.ts`: estado padrão compartilhado (`input`, `output`, `loading`, `error`, `reset`)
-
-O `JSON Formatter` foi refatorado para usar esse núcleo e agora segue o padrão de plugin da plataforma.
 
 Para gerar o build de produção localmente:
 

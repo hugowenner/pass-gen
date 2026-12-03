@@ -1,10 +1,8 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { IconDownload, IconWrench } from "@/components/Icons";
 
 interface RamoShellProps {
   children: ReactNode;
-  showUtilityLinks?: boolean;
 }
 
 const ARCS = [
@@ -17,7 +15,7 @@ const ARCS = [
  * Estrutura visual compartilhada inspirada no RamoOps:
  * luz ambiente, arcos da marca, cabeçalho compacto com logo oficial e área principal.
  */
-export default function RamoShell({ children, showUtilityLinks = false }: RamoShellProps) {
+export default function RamoShell({ children }: RamoShellProps) {
   return (
     <div className="ramo-ambient relative isolate flex min-h-screen flex-col overflow-x-clip bg-ramo-bg text-ramo-fg">
       {/* Arcos decorativos derivados da identidade visual da Ramo */}
@@ -63,25 +61,6 @@ export default function RamoShell({ children, showUtilityLinks = false }: RamoSh
               Gerador de senhas
             </span>
           </Link>
-
-          {showUtilityLinks && (
-            <nav aria-label="Utilitários" className="flex flex-wrap items-center gap-1.5">
-              <Link
-                href="/download-center"
-                className="ramo-press inline-flex h-8 items-center gap-1.5 rounded-md border border-ramo-border bg-ramo-surface px-2.5 text-xs font-medium text-ramo-muted transition hover:border-ramo-border-strong hover:bg-ramo-raised hover:text-ramo-fg"
-              >
-                <IconDownload className="h-3.5 w-3.5 shrink-0 text-ramo-lime" />
-                <span>Download Center</span>
-              </Link>
-              <Link
-                href="/ferramentas/json-formatter"
-                className="ramo-press inline-flex h-8 items-center gap-1.5 rounded-md border border-ramo-border bg-ramo-surface px-2.5 text-xs font-medium text-ramo-muted transition hover:border-ramo-border-strong hover:bg-ramo-raised hover:text-ramo-fg"
-              >
-                <IconWrench className="h-3.5 w-3.5 shrink-0 text-ramo-lime" />
-                <span>Ferramentas</span>
-              </Link>
-            </nav>
-          )}
         </div>
       </header>
 
