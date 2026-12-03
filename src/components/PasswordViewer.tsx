@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  EXPIRATION_MS,
   copyClipboard,
   formatDateTime,
   formatRemaining,
   revealSharedPassword,
 } from "@/lib/crypto";
+import PasswordMask from "@/components/PasswordMask";
 import Toast, { ToastState } from "@/components/Toast";
 import {
   IconAlert,
@@ -29,15 +29,14 @@ type ViewState =
       identificacao: string;
       senha: string;
       createdAt: number;
+      expiresAt: number;
     };
 
-function Spinner({ dark = false }: { dark?: boolean }) {
+function Spinner() {
   return (
     <span
       aria-hidden="true"
-      className={`h-4 w-4 animate-spin rounded-full border-2 ${
-        dark ? "border-ramo-ink/30 border-t-ramo-ink" : "border-white/30 border-t-white"
-      }`}
+      className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white"
     />
   );
 }
@@ -45,16 +44,22 @@ function Spinner({ dark = false }: { dark?: boolean }) {
 export default function PasswordViewer() {
   const [state, setState] = useState<ViewState>({ status: "loading" });
   const [revealed, setRevealed] = useState(false);
-  const [revealing, setRevealing] = useState(false);
   const [copied, setCopied] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [toast, setToast] = useState<ToastState | null>(null);
   const [hideCountdown, setHideCountdown] = useState<number | null>(null);
+  const visibilityButtonRef = useRef<HTMLButtonElement>(null);
+  const copyButtonRef = useRef<HTMLButtonElement>(null);
 
   function notify(kind: ToastState["kind"], message: string) {
     setToast({ kind, message });
-    setTimeout(() => setToast(null), 2600);
   }
+
+  useEffect(() => {
+    if (!toast) return;
+    const timeout = setTimeout(() => setToast(null), 2600);
+    return () => clearTimeout(timeout);
+  }, [toast]);
 
   // 1. Obter o token do hash da URL no cliente
   useEffect(() => {
@@ -75,29 +80,48 @@ export default function PasswordViewer() {
             identificacao: result.identificacao,
             senha: result.senha,
             createdAt: result.createdAt,
+            expiresAt: result.expiresAt,
           });
         }
       })
       .catch(() => setState({ status: "invalid" }));
   }, []);
 
-  // 2. Monitorar e verificar ativamente a expiração da senha
-  useEffect(() => {
-    if (state.status !== "ready") return;
+  const checkExpiration = useCallback(() => {
+    if (state.status !== "ready") return true;
+    const currentNow = Date.now();
+    setNow(currentNow);
+    if (currentNow < state.expiresAt) return false;
 
-    const id = setInterval(() => {
-      const currentNow = Date.now();
-      setNow(currentNow);
-
-      if (currentNow - state.createdAt > EXPIRATION_MS) {
-        // Zera o estado da senha imediatamente ao expirar em tempo de execução
-        setState({ status: "expired", empresa: state.empresa });
-        setRevealed(false);
-      }
-    }, 5000);
-
-    return () => clearInterval(id);
+    setState({ status: "expired", empresa: state.empresa });
+    setRevealed(false);
+    return true;
   }, [state]);
+
+  useEffect(() => {
+    if (state.status !== "ready" || checkExpiration()) return;
+
+    let timeout: ReturnType<typeof setTimeout>;
+    function checkAndSchedule() {
+      clearTimeout(timeout);
+      if (state.status !== "ready" || checkExpiration()) return;
+      timeout = setTimeout(checkAndSchedule, Math.max(0, state.expiresAt - Date.now()));
+    }
+
+    checkAndSchedule();
+    const interval = setInterval(checkExpiration, 5000);
+    document.addEventListener("visibilitychange", checkAndSchedule);
+    window.addEventListener("focus", checkAndSchedule);
+    window.addEventListener("pageshow", checkAndSchedule);
+
+    return () => {
+      clearTimeout(timeout);
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", checkAndSchedule);
+      window.removeEventListener("focus", checkAndSchedule);
+      window.removeEventListener("pageshow", checkAndSchedule);
+    };
+  }, [state, checkExpiration]);
 
   // 3. Temporizador de auto-ocultação da senha (30 segundos)
   useEffect(() => {
@@ -106,50 +130,40 @@ export default function PasswordViewer() {
       return;
     }
 
+    const deadline = Date.now() + 30_000;
     setHideCountdown(30);
-    const interval = setInterval(() => {
-      setHideCountdown((prev) => {
-        if (prev === null || prev <= 1) {
-          clearInterval(interval);
-          setRevealed(false);
-          return null;
-        }
-        return prev - 1;
-      });
-    }, 1000);
+    function updateVisibility() {
+      const remaining = deadline - Date.now();
+      if (remaining > 0) {
+        setHideCountdown(Math.ceil(remaining / 1000));
+        return;
+      }
 
-    return () => clearInterval(interval);
+      if (document.activeElement === copyButtonRef.current) {
+        visibilityButtonRef.current?.focus();
+      }
+      setRevealed(false);
+    }
+    const interval = setInterval(updateVisibility, 1000);
+    const timeout = setTimeout(updateVisibility, 30_000);
+    document.addEventListener("visibilitychange", updateVisibility);
+
+    return () => {
+      clearInterval(interval);
+      clearTimeout(timeout);
+      document.removeEventListener("visibilitychange", updateVisibility);
+    };
   }, [revealed]);
 
-  function handleReveal() {
-    setRevealing(true);
-    setTimeout(() => {
-      setRevealed(true);
-      setRevealing(false);
-    }, 350);
-  }
-
-  function handleHide() {
-    setRevealed(false);
-  }
-
   async function handleCopy(senha: string) {
+    if (checkExpiration()) return;
     const ok = await copyClipboard(senha);
     if (ok) {
       setCopied(true);
-      notify("success", "Senha copiada! Será apagada do clipboard em 30s.");
+      notify("success", "Senha copiada.");
       setTimeout(() => setCopied(false), 1800);
-
-      // Limpeza agendada do clipboard após 30 segundos
-      setTimeout(async () => {
-        try {
-          await copyClipboard("");
-          notify("success", "Clipboard limpo por segurança.");
-        } catch {
-          // Falha aceitável caso a página perca o foco
-        }
-      }, 30000);
     } else {
+      setCopied(false);
       notify("error", "Não foi possível copiar.");
     }
   }
@@ -202,7 +216,7 @@ export default function PasswordViewer() {
             className="flex items-center gap-2.5 rounded-xl border border-ramo-warning/40 bg-ramo-warning/10 px-4 py-3 text-sm font-medium text-ramo-warning"
           >
             <IconClock className="h-4 w-4 shrink-0" />
-            <span>Este link expirou.</span>
+            <span>A visualização no site expirou.</span>
           </div>
         ) : (
           <div className="space-y-4">
@@ -211,36 +225,30 @@ export default function PasswordViewer() {
                 Senha
               </label>
               <code className="block break-all rounded-xl border border-ramo-border-strong bg-ramo-bg px-4 py-3.5 font-mono text-base leading-relaxed tracking-wide text-ramo-lime sm:text-lg">
-                {revealed ? state.senha : "█".repeat(Math.max(state.senha.length, 10))}
+                {revealed ? state.senha : <PasswordMask />}
               </code>
             </div>
 
-            {!revealed ? (
+            <div className="flex flex-wrap gap-2.5">
               <button
+                ref={visibilityButtonRef}
                 type="button"
-                onClick={handleReveal}
-                disabled={revealing}
-                className="ramo-press flex h-11 w-full items-center justify-center gap-2 rounded-[10px] bg-ramo-lime text-sm font-semibold text-ramo-ink transition hover:bg-ramo-lime-hover disabled:cursor-not-allowed disabled:opacity-70"
-              >
-                {revealing ? (
-                  <Spinner dark />
-                ) : (
-                  <IconEye className="h-4 w-4 shrink-0" />
+                onClick={() => {
+                  if (!checkExpiration()) setRevealed((visible) => !visible);
+                }}
+                className={"ramo-press inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-[10px] px-4 text-sm font-semibold transition " + (
+                  revealed
+                    ? "border border-ramo-border-strong bg-ramo-raised text-ramo-fg hover:border-ramo-faint hover:bg-[#262626]"
+                    : "bg-ramo-lime text-ramo-ink hover:bg-ramo-lime-hover"
                 )}
-                <span>Mostrar senha</span>
+              >
+                {revealed ? <IconEyeOff className="h-4 w-4 shrink-0" /> : <IconEye className="h-4 w-4 shrink-0" />}
+                <span>{revealed ? "Ocultar" : "Mostrar senha"}</span>
               </button>
-            ) : (
-              <div className="flex flex-wrap gap-2.5">
+              {revealed && (
                 <button
                   type="button"
-                  onClick={handleHide}
-                  className="ramo-press inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-[10px] border border-ramo-border-strong bg-ramo-raised px-4 text-sm font-medium text-ramo-fg transition hover:border-ramo-faint hover:bg-[#262626]"
-                >
-                  <IconEyeOff className="h-4 w-4 shrink-0 text-ramo-muted" />
-                  <span>Ocultar</span>
-                </button>
-                <button
-                  type="button"
+                  ref={copyButtonRef}
                   onClick={() => handleCopy(state.senha)}
                   className={`ramo-press inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-[10px] px-4 text-sm font-semibold transition ${
                     copied
@@ -251,7 +259,7 @@ export default function PasswordViewer() {
                   {copied ? (
                     <>
                       <IconCheck className="h-4 w-4 shrink-0" />
-                      <span>Copiada</span>
+                      <span>Copiado</span>
                     </>
                   ) : (
                     <>
@@ -260,8 +268,8 @@ export default function PasswordViewer() {
                     </>
                   )}
                 </button>
-              </div>
-            )}
+              )}
+            </div>
 
             {revealed && hideCountdown !== null && (
               <p className="tabular flex items-center justify-center gap-1.5 text-center text-xs text-ramo-muted">
@@ -274,10 +282,10 @@ export default function PasswordViewer() {
               <div>
                 <span className="flex items-center gap-1 text-ramo-faint">
                   <IconClock className="h-3.5 w-3.5 shrink-0" />
-                  <span>Expira em</span>
+                  <span>Visualização disponível por</span>
                 </span>
                 <span className="tabular mt-0.5 block font-medium text-ramo-fg">
-                  {formatRemaining(EXPIRATION_MS - (now - state.createdAt))}
+                  {formatRemaining(state.expiresAt - now)}
                 </span>
               </div>
               <div className="min-[360px]:text-right">
@@ -289,6 +297,7 @@ export default function PasswordViewer() {
             </div>
           </div>
         )}
+        <p className="mt-4 text-xs leading-relaxed text-ramo-muted">Mesmo após o prazo de visualização no site, uma cópia do link completo permite recuperar a senha. Trate o link como uma credencial.</p>
       </section>
 
       <Toast toast={toast} />

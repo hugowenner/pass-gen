@@ -12,7 +12,7 @@ export default function ViewPage() {
             Acesso temporário
           </h1>
           <p className="mt-0.5 text-sm text-ramo-muted">
-            Acesso temporário e seguro — este link expira em 24 horas.
+            O prazo de visualização começa na criação do link.
           </p>
         </div>
 

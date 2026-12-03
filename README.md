@@ -5,12 +5,12 @@ Aplicação web simples para **gerar uma senha e compartilhar por link**, sem ba
 ## Como funciona
 
 1. Você preenche empresa/tamanho/opções e clica em **"Gerar senha"**.
-2. Clica em **"Criar Link"** — a senha (empresa, senha e data de criação) é criptografada no navegador com **AES-256-GCM** e vira um token na URL: `/view#TOKEN`.
+2. Clica em **"Criar link"** — a senha (empresa, senha e data de criação) é criptografada no navegador com **AES-256-GCM** e vira um token na URL: `/view#TOKEN`.
 3. Você copia e envia o link para outra pessoa.
 4. Essa pessoa abre o link, vê a empresa e a senha oculta, e clica em **"👁 Mostrar senha"** para revelar (sem precisar de senha ou chave extra).
-5. O link **expira sozinho em 24 horas** — depois disso a página mostra "Este link expirou." e a senha nunca é exibida.
+5. A visualização no site fica disponível pelo prazo selecionado na criação do link. O padrão é **24 horas**. As opções são 15 minutos, 1 hora, 6 horas, 12 horas, 24 horas e 7 dias. Links antigos continuam com 24 horas.
 
-Não há backend, banco de dados, login ou API: a senha só existe dentro do próprio token do link.
+Não há backend, banco de dados, login ou API: o token do link contém a senha cifrada e a chave para recuperá-la.
 
 ## O que foi removido na simplificação
 
@@ -37,7 +37,7 @@ src/
     PasswordViewer.tsx
     Toast.tsx
   lib/
-    crypto.ts           # AES-256-GCM + expiração de 24h
+    crypto.ts           # AES-256-GCM + prazo de visualização
     password.ts          # geração de senha
 ```
 
@@ -84,10 +84,10 @@ Nenhuma variável de ambiente, banco de dados ou serviço adicional é necessár
 | Função | Arquivo | Descrição |
 |---|---|---|
 | `generatePassword()` | `lib/password.ts` | Gera senha aleatória respeitando categorias e tamanho |
-| `createShareLink()` | `lib/crypto.ts` | Criptografa empresa + senha + data com AES-256-GCM e retorna o token do link |
-| `revealSharedPassword()` | `lib/crypto.ts` | Descriptografa o token e verifica se passou de 24 horas |
+| `createShareLink()` | `lib/crypto.ts` | Criptografa empresa, identificação, senha, data e duração com AES-256-GCM e retorna o token do link |
+| `revealSharedPassword()` | `lib/crypto.ts` | Descriptografa o token e verifica o prazo de visualização no site |
 | `copyClipboard()` | `lib/crypto.ts` | Copia texto para a área de transferência |
 
 ## Aviso importante
 
-Qualquer pessoa com o link consegue ver a senha (não há chave extra) — trate o link como se fosse a própria senha. Ele deixa de funcionar automaticamente depois de 24 horas.
+**Trate o link completo como uma credencial.** Mesmo após o prazo de visualização no site, uma cópia do link completo permite recuperar a senha. Compartilhe o link e o QR Code somente com quem deve ter acesso.

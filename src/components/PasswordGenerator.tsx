@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { generatePassword, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@/lib/password";
 import {
-  EXPIRATION_MS,
+  DEFAULT_LINK_DURATION_MINUTES,
+  LINK_DURATIONS,
+  type LinkDurationMinutes,
   copyClipboard,
   createShareLink,
   formatDateTime,
@@ -11,6 +13,7 @@ import {
   truncateLink,
 } from "@/lib/crypto";
 import QRCode from "@/components/QRCode";
+import PasswordMask from "@/components/PasswordMask";
 import Toast, { ToastState } from "@/components/Toast";
 import {
   IconCheck,
@@ -99,13 +102,28 @@ export default function PasswordGenerator() {
 
   const [senha, setSenha] = useState<string | null>(null);
   const [revealed, setRevealed] = useState(true);
-  const [link, setLink] = useState<string | null>(null);
-  const [linkCreatedAt, setLinkCreatedAt] = useState<number | null>(null);
+  const [durationMinutes, setDurationMinutes] = useState<LinkDurationMinutes>(DEFAULT_LINK_DURATION_MINUTES);
+  const [sharedLink, setSharedLink] = useState<{
+    url: string;
+    createdAt: number;
+    expiresAt: number;
+    durationLabel: string;
+  } | null>(null);
+  const link = sharedLink?.url;
   const [creatingLink, setCreatingLink] = useState(false);
   const [copiedField, setCopiedField] = useState<"senha" | "link" | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [toast, setToast] = useState<ToastState | null>(null);
-  const resultRef = useRef<HTMLElement>(null);
+  const resultTitleRef = useRef<HTMLHeadingElement>(null);
+  const copyLinkRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (senha) resultTitleRef.current?.focus();
+  }, [senha]);
+
+  useEffect(() => {
+    if (link) copyLinkRef.current?.focus();
+  }, [link]);
 
   useEffect(() => {
     if (!link) return;
@@ -117,8 +135,13 @@ export default function PasswordGenerator() {
 
   function notify(kind: ToastState["kind"], message: string) {
     setToast({ kind, message });
-    setTimeout(() => setToast(null), 2600);
   }
+
+  useEffect(() => {
+    if (!toast) return;
+    const timeout = setTimeout(() => setToast(null), 2600);
+    return () => clearTimeout(timeout);
+  }, [toast]);
 
   function handleGenerate() {
     try {
@@ -132,11 +155,7 @@ export default function PasswordGenerator() {
       });
       setSenha(password);
       setRevealed(true);
-      setLink(null);
-      setLinkCreatedAt(null);
-      requestAnimationFrame(() => {
-        resultRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      });
+      setSharedLink(null);
     } catch (err) {
       notify("error", err instanceof Error ? err.message : "Erro ao gerar senha.");
     }
@@ -146,10 +165,15 @@ export default function PasswordGenerator() {
     if (!senha) return;
     setCreatingLink(true);
     try {
-      const token = await createShareLink(empresa, identificacao, senha);
-      const createdAt = Date.now();
-      setLink(`${window.location.origin}/view#${token}`);
-      setLinkCreatedAt(createdAt);
+      const duration = LINK_DURATIONS.find((option) => option.minutes === durationMinutes);
+      if (!duration) return;
+      const { token, createdAt, expiresAt } = await createShareLink(empresa, identificacao, senha, duration.minutes);
+      setSharedLink({
+        url: window.location.origin + "/view#" + token,
+        createdAt,
+        expiresAt,
+        durationLabel: duration.label,
+      });
       setNow(createdAt);
     } catch {
       notify("error", "Erro ao criar o link. Tente novamente.");
@@ -160,8 +184,7 @@ export default function PasswordGenerator() {
 
   function handleReset() {
     setSenha(null);
-    setLink(null);
-    setLinkCreatedAt(null);
+    setSharedLink(null);
     setRevealed(true);
   }
 
@@ -169,8 +192,10 @@ export default function PasswordGenerator() {
     const ok = await copyClipboard(value);
     if (ok) {
       setCopiedField(field);
+      notify("success", field === "senha" ? "Senha copiada." : "Link copiado.");
       setTimeout(() => setCopiedField(null), 1800);
     } else {
+      setCopiedField(null);
       notify("error", "Não foi possível copiar.");
     }
   }
@@ -339,6 +364,29 @@ export default function PasswordGenerator() {
             </div>
           </div>
 
+          <div>
+            <label htmlFor="link-duration" className="mb-1.5 block text-sm font-medium text-ramo-fg">
+              Disponibilidade do link no site
+            </label>
+            <select
+              id="link-duration"
+              aria-describedby="link-duration-help"
+              value={durationMinutes}
+              onChange={(event) => {
+                const selection = LINK_DURATIONS.find((option) => option.minutes === Number(event.target.value));
+                if (selection) setDurationMinutes(selection.minutes);
+              }}
+              className="h-11 w-full rounded-[10px] border border-ramo-border-strong bg-ramo-bg px-3.5 text-sm text-ramo-fg"
+            >
+              {LINK_DURATIONS.map(({ minutes, label }) => (
+                <option key={minutes} value={minutes}>{label}</option>
+              ))}
+            </select>
+            <p id="link-duration-help" className="mt-1.5 text-xs text-ramo-muted">
+              O prazo começa quando o link é gerado. Alterar a seleção vale para novos links.
+            </p>
+          </div>
+
           <button
             type="button"
             onClick={handleGenerate}
@@ -353,12 +401,12 @@ export default function PasswordGenerator() {
       {/* Destaque para a senha gerada + ação de cópia integrada */}
       {senha && (
         <section
-          ref={resultRef}
-          aria-live="polite"
           className="animate-fade-up ramo-glass-card space-y-4 rounded-2xl border-ramo-lime/35 p-5 sm:p-6"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-ramo-fg">Senha gerada</h2>
+            <h2 ref={resultTitleRef} tabIndex={-1} className="scroll-mt-20 rounded text-sm font-semibold text-ramo-fg">
+              Senha gerada
+            </h2>
             <span className="tabular inline-flex items-center gap-1.5 rounded-full border border-ramo-lime/35 bg-ramo-lime/10 px-2.5 py-0.5 text-xs font-medium text-ramo-lime">
               <IconShield className="h-3.5 w-3.5 shrink-0" />
               <span>{senha.length} caracteres</span>
@@ -368,7 +416,7 @@ export default function PasswordGenerator() {
           <div className="overflow-hidden rounded-xl border border-ramo-border-strong bg-ramo-bg">
             <div className="px-4 py-3.5">
               <code className="block break-all font-mono text-base leading-relaxed tracking-wide text-ramo-lime sm:text-lg">
-                {revealed ? senha : "•".repeat(Math.max(senha.length, 12))}
+                {revealed ? senha : <PasswordMask />}
               </code>
             </div>
 
@@ -381,7 +429,6 @@ export default function PasswordGenerator() {
                 <button
                   type="button"
                   onClick={() => setRevealed((v) => !v)}
-                  aria-pressed={!revealed}
                   className="ramo-press inline-flex h-9 items-center gap-1.5 rounded-lg border border-ramo-border-strong bg-ramo-raised px-3 text-xs font-medium text-ramo-fg transition hover:border-ramo-faint hover:bg-[#262626] sm:text-sm"
                 >
                   {revealed ? (
@@ -435,25 +482,25 @@ export default function PasswordGenerator() {
                 ) : (
                   <IconLock className="h-4 w-4 shrink-0 text-ramo-lime" />
                 )}
-                <span>{creatingLink ? "Criptografando..." : "Criar Link Seguro"}</span>
+                <span>{creatingLink ? "Criptografando..." : "Criar link"}</span>
               </button>
               <p className="flex items-center justify-center gap-1.5 text-center text-xs text-ramo-muted">
                 <IconLock className="h-3.5 w-3.5 shrink-0 text-ramo-faint" />
-                <span>A senha é protegida e só será exibida após abrir o link.</span>
+                <span>O link contém os dados necessários para recuperar a senha.</span>
               </p>
             </div>
           )}
         </section>
       )}
 
-      {/* Link seguro + QR Code */}
-      {link && linkCreatedAt && (
+      {/* Link de compartilhamento e QR Code */}
+      {link && sharedLink && (
         <div className="animate-fade-up space-y-4">
           <section className="ramo-glass-card space-y-4 rounded-2xl p-5 sm:p-6">
             <div className="flex items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 text-sm font-semibold text-ramo-fg">
                 <IconLink className="h-4 w-4 shrink-0 text-ramo-lime" />
-                <span>Link seguro criado</span>
+                <span>Link criado</span>
               </h2>
               <span className="inline-flex items-center gap-1 rounded-full border border-ramo-success/35 bg-ramo-success/10 px-2.5 py-0.5 text-xs font-medium text-ramo-success">
                 <IconCheck className="h-3 w-3 shrink-0" />
@@ -473,6 +520,7 @@ export default function PasswordGenerator() {
 
             <button
               type="button"
+              ref={copyLinkRef}
               onClick={() => handleCopy("link", link)}
               className={`ramo-press flex h-11 w-full items-center justify-center gap-2 rounded-[10px] px-4 text-sm font-semibold transition ${
                 copiedField === "link"
@@ -493,20 +541,24 @@ export default function PasswordGenerator() {
               )}
             </button>
 
+            <p className="text-xs leading-relaxed text-ramo-muted">A visualização no site expira em {sharedLink.durationLabel}.
+              Mesmo depois desse prazo, uma cópia do link completo permite recuperar a senha.
+              Trate o link como uma credencial.</p>
+
             <div className="grid grid-cols-1 gap-3 rounded-xl border border-ramo-border bg-ramo-bg/70 px-4 py-3 text-xs min-[360px]:grid-cols-2">
               <div>
                 <span className="flex items-center gap-1 text-ramo-faint">
                   <IconClock className="h-3.5 w-3.5 shrink-0" />
-                  <span>Expira em</span>
+                  <span>Visualização disponível por</span>
                 </span>
                 <span className="tabular mt-0.5 block font-medium text-ramo-fg">
-                  {formatRemaining(EXPIRATION_MS - (now - linkCreatedAt))}
+                  {formatRemaining(sharedLink.expiresAt - now)}
                 </span>
               </div>
               <div className="min-[360px]:text-right">
                 <span className="block text-ramo-faint">Criado em</span>
                 <span className="tabular mt-0.5 block font-medium text-ramo-fg">
-                  {formatDateTime(linkCreatedAt)}
+                  {formatDateTime(sharedLink.createdAt)}
                 </span>
               </div>
             </div>

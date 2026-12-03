@@ -5,13 +5,26 @@
  */
 
 const IV_LENGTH = 12; // bytes recomendado para AES-GCM
-export const EXPIRATION_MS = 24 * 60 * 60 * 1000; // 24 horas
+const MINUTE_MS = 60_000;
+export const DEFAULT_LINK_DURATION_MINUTES = 24 * 60;
+
+export const LINK_DURATIONS = [
+  { minutes: 15, label: "15 minutos" },
+  { minutes: 60, label: "1 hora" },
+  { minutes: 360, label: "6 horas" },
+  { minutes: 720, label: "12 horas" },
+  { minutes: DEFAULT_LINK_DURATION_MINUTES, label: "24 horas" },
+  { minutes: 7 * 24 * 60, label: "7 dias" },
+] as const;
+
+export type LinkDurationMinutes = (typeof LINK_DURATIONS)[number]["minutes"];
 
 export interface SharedPassword {
   empresa: string;
   identificacao: string;
   senha: string;
   createdAt: number; // epoch ms
+  durationMinutes?: LinkDurationMinutes;
 }
 
 export interface RevealResult {
@@ -19,6 +32,7 @@ export interface RevealResult {
   identificacao: string;
   senha: string;
   createdAt: number;
+  expiresAt: number;
   expired: boolean;
 }
 
@@ -59,13 +73,15 @@ function fromUrlSafeBase64(input: string): string {
 export async function createShareLink(
   empresa: string,
   identificacao: string,
-  senha: string
-): Promise<string> {
+  senha: string,
+  durationMinutes: LinkDurationMinutes = DEFAULT_LINK_DURATION_MINUTES
+): Promise<{ token: string; createdAt: number; expiresAt: number }> {
   const payload: SharedPassword = {
     empresa: empresa.trim() || "Sem nome",
     identificacao: identificacao.trim(),
     senha,
     createdAt: Date.now(),
+    durationMinutes,
   };
 
   let iv: Uint8Array | null = null;
@@ -96,7 +112,11 @@ export async function createShareLink(
     };
 
     json = new TextEncoder().encode(JSON.stringify(token));
-    return toUrlSafeBase64(bufferToBase64(json));
+    return {
+      token: toUrlSafeBase64(bufferToBase64(json)),
+      createdAt: payload.createdAt,
+      expiresAt: payload.createdAt + durationMinutes * MINUTE_MS,
+    };
   } finally {
     // Sobrescrever buffers na memória por razões de segurança
     if (iv) iv.fill(0);
@@ -108,7 +128,7 @@ export async function createShareLink(
 }
 
 /**
- * Descriptografa o token do link e verifica se passou de 24 horas.
+ * Descriptografa o token e verifica o prazo de visualização no site.
  * Lança erro se o token estiver corrompido/inválido.
  */
 export async function revealSharedPassword(token: string): Promise<RevealResult> {
@@ -153,17 +173,25 @@ export async function revealSharedPassword(token: string): Promise<RevealResult>
 
     const payload = JSON.parse(new TextDecoder().decode(plaintext)) as SharedPassword;
 
-    if (!payload || typeof payload.createdAt !== "number" || !payload.empresa) {
+    if (!payload || !Number.isFinite(payload.createdAt) || !payload.empresa) {
       throw new Error("Dados decodificados inválidos.");
     }
 
-    const expired = Date.now() - payload.createdAt > EXPIRATION_MS;
+    const durationMinutes =
+      payload.durationMinutes === undefined ? DEFAULT_LINK_DURATION_MINUTES : payload.durationMinutes;
+    if (!LINK_DURATIONS.some((duration) => duration.minutes === durationMinutes)) {
+      throw new Error("Prazo de visualização inválido.");
+    }
+
+    const expiresAt = payload.createdAt + durationMinutes * MINUTE_MS;
+    const expired = Date.now() >= expiresAt;
 
     return {
       empresa: payload.empresa,
       identificacao: payload.identificacao ?? "",
       senha: expired ? "" : payload.senha,
       createdAt: payload.createdAt,
+      expiresAt,
       expired,
     };
   } catch (error) {
@@ -197,8 +225,10 @@ export async function copyClipboard(text: string): Promise<boolean> {
  */
 export function formatRemaining(msRemaining: number): string {
   if (msRemaining <= 0) return "Expirado";
-  const totalMinutes = Math.floor(msRemaining / 60000);
+  const totalMinutes = Math.ceil(msRemaining / MINUTE_MS);
+  const days = Math.floor(totalMinutes / (24 * 60));
   const hours = Math.floor(totalMinutes / 60);
+  if (days > 0) return hours % 24 ? days + "d " + (hours % 24) + "h" : days + "d";
   const minutes = totalMinutes % 60;
   return `${hours}h ${minutes}min`;
 }
