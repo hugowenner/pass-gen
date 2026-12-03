@@ -1,4 +1,3 @@
-import Link from "next/link";
 import type { ReactNode } from "react";
 
 interface RamoShellProps {
@@ -42,7 +41,7 @@ export default function RamoShell({ children }: RamoShellProps) {
       {/* Cabeçalho compacto no padrão Header / PublicShell do RamoOps */}
       <header className="sticky top-0 z-30 border-b border-ramo-border bg-[#0a0a0a]/85 backdrop-blur-md">
         <div className="mx-auto flex min-h-[3.75rem] w-full max-w-3xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2 sm:px-6">
-          <Link
+          <a
             href="/"
             className="inline-flex min-w-0 items-center gap-2.5 rounded-md py-0.5 transition hover:opacity-95"
             aria-label="Ramo — Gerador de senhas"
@@ -60,7 +59,7 @@ export default function RamoShell({ children }: RamoShellProps) {
             <span className="truncate text-sm font-semibold tracking-tight text-ramo-fg sm:text-base">
               Gerador de senhas
             </span>
-          </Link>
+          </a>
         </div>
       </header>
 
