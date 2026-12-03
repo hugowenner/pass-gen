@@ -9,6 +9,15 @@ import {
   revealSharedPassword,
 } from "@/lib/crypto";
 import Toast, { ToastState } from "@/components/Toast";
+import {
+  IconAlert,
+  IconCheck,
+  IconClock,
+  IconCopy,
+  IconEye,
+  IconEyeOff,
+  IconLock,
+} from "@/components/Icons";
 
 type ViewState =
   | { status: "loading" }
@@ -22,9 +31,14 @@ type ViewState =
       createdAt: number;
     };
 
-function Spinner() {
+function Spinner({ dark = false }: { dark?: boolean }) {
   return (
-    <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+    <span
+      aria-hidden="true"
+      className={`h-4 w-4 animate-spin rounded-full border-2 ${
+        dark ? "border-ramo-ink/30 border-t-ramo-ink" : "border-white/30 border-t-white"
+      }`}
+    />
   );
 }
 
@@ -80,7 +94,7 @@ export default function PasswordViewer() {
         setState({ status: "expired", empresa: state.empresa });
         setRevealed(false);
       }
-    }, 5000); // Verifica a expiração a cada 5 segundos
+    }, 5000);
 
     return () => clearInterval(id);
   }, [state]);
@@ -142,97 +156,133 @@ export default function PasswordViewer() {
 
   if (state.status === "loading") {
     return (
-      <div className="mx-auto rounded-2xl border border-slate-800/80 bg-slate-900/60 p-8 text-center text-sm text-slate-400 shadow-xl shadow-black/20 backdrop-blur-xl">
-        Carregando...
+      <div className="ramo-glass-card flex items-center justify-center gap-2.5 rounded-2xl p-8 text-sm text-ramo-muted">
+        <Spinner />
+        <span>Carregando...</span>
       </div>
     );
   }
 
   if (state.status === "invalid") {
     return (
-      <div className="animate-fade-in mx-auto rounded-2xl border border-red-500/30 bg-red-500/10 p-8 text-center text-sm text-red-300 shadow-xl shadow-black/20">
-        Link inválido ou corrompido.
+      <div
+        role="alert"
+        className="animate-fade-up flex items-center justify-center gap-2.5 rounded-2xl border border-ramo-critical/40 bg-ramo-critical/10 p-8 text-sm font-medium text-ramo-critical-text"
+      >
+        <IconAlert className="h-5 w-5 shrink-0" />
+        <span>Link inválido ou corrompido.</span>
       </div>
     );
   }
 
   return (
     <div className="space-y-4">
-      <section className="animate-fade-in rounded-2xl border border-slate-800/80 bg-slate-900/60 p-6 shadow-xl shadow-black/20 backdrop-blur-xl sm:p-8">
-        <h2 className="mb-6 flex items-center gap-2 text-base font-semibold text-slate-100">
-          <span className="text-xl">🔒</span> Senha protegida
+      <section className="animate-fade-up ramo-glass-card rounded-2xl p-5 sm:p-6">
+        <h2 className="mb-5 flex items-center gap-2 text-base font-semibold text-ramo-fg">
+          <IconLock className="h-4 w-4 shrink-0 text-ramo-lime" />
+          <span>Senha protegida</span>
         </h2>
 
-        <div className="mb-6 space-y-2 rounded-xl border border-slate-800 bg-slate-950/40 px-4 py-3 text-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-slate-500">Empresa</span>
-            <span className="font-medium text-slate-100">{state.empresa}</span>
+        <dl className="mb-5 divide-y divide-ramo-border rounded-xl border border-ramo-border bg-ramo-bg/70 text-sm">
+          <div className="flex items-center justify-between gap-4 px-4 py-3">
+            <dt className="text-ramo-muted">Empresa</dt>
+            <dd className="truncate font-medium text-ramo-fg">{state.empresa}</dd>
           </div>
           {state.status === "ready" && state.identificacao && (
-            <div className="flex items-center justify-between">
-              <span className="text-slate-500">Identificação</span>
-              <span className="font-medium text-slate-100">{state.identificacao}</span>
+            <div className="flex items-center justify-between gap-4 px-4 py-3">
+              <dt className="text-ramo-muted">Identificação</dt>
+              <dd className="truncate font-medium text-ramo-fg">{state.identificacao}</dd>
             </div>
           )}
-        </div>
+        </dl>
 
         {state.status === "expired" ? (
-          <div className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">
-            <span>⏱️</span> Este link expirou.
+          <div
+            role="status"
+            className="flex items-center gap-2.5 rounded-xl border border-ramo-warning/40 bg-ramo-warning/10 px-4 py-3 text-sm font-medium text-ramo-warning"
+          >
+            <IconClock className="h-4 w-4 shrink-0" />
+            <span>Este link expirou.</span>
           </div>
         ) : (
           <div className="space-y-4">
             <div>
-              <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-slate-500">
+              <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-ramo-faint">
                 Senha
               </label>
-              <code className="block break-all rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3 font-mono text-lg tracking-wide text-brand-300 shadow-inner shadow-black/30">
+              <code className="block break-all rounded-xl border border-ramo-border-strong bg-ramo-bg px-4 py-3.5 font-mono text-base leading-relaxed tracking-wide text-ramo-lime sm:text-lg">
                 {revealed ? state.senha : "█".repeat(Math.max(state.senha.length, 10))}
               </code>
             </div>
 
             {!revealed ? (
               <button
+                type="button"
                 onClick={handleReveal}
                 disabled={revealing}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-600 py-3 text-sm font-semibold text-white shadow-lg shadow-brand-600/20 transition hover:bg-brand-500 hover:shadow-brand-500/30 disabled:cursor-not-allowed disabled:opacity-70"
+                className="ramo-press flex h-11 w-full items-center justify-center gap-2 rounded-[10px] bg-ramo-lime text-sm font-semibold text-ramo-ink transition hover:bg-ramo-lime-hover disabled:cursor-not-allowed disabled:opacity-70"
               >
-                {revealing && <Spinner />}
-                👁 Mostrar senha
+                {revealing ? (
+                  <Spinner dark />
+                ) : (
+                  <IconEye className="h-4 w-4 shrink-0" />
+                )}
+                <span>Mostrar senha</span>
               </button>
             ) : (
-              <div className="flex gap-2.5">
+              <div className="flex flex-wrap gap-2.5">
                 <button
+                  type="button"
                   onClick={handleHide}
-                  className="flex-1 rounded-xl border border-slate-700 bg-slate-800/60 py-3 text-sm font-medium text-slate-200 transition hover:bg-slate-800 active:scale-[0.99]"
+                  className="ramo-press inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-[10px] border border-ramo-border-strong bg-ramo-raised px-4 text-sm font-medium text-ramo-fg transition hover:border-ramo-faint hover:bg-[#262626]"
                 >
-                  👁 Ocultar
+                  <IconEyeOff className="h-4 w-4 shrink-0 text-ramo-muted" />
+                  <span>Ocultar</span>
                 </button>
                 <button
+                  type="button"
                   onClick={() => handleCopy(state.senha)}
-                  className="flex-1 rounded-xl bg-brand-600 py-3 text-sm font-semibold text-white shadow-lg shadow-brand-600/20 transition hover:bg-brand-500 hover:shadow-brand-500/30 active:scale-[0.99]"
+                  className={`ramo-press inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-[10px] px-4 text-sm font-semibold transition ${
+                    copied
+                      ? "border border-ramo-success/50 bg-ramo-success/15 text-ramo-success"
+                      : "bg-ramo-lime text-ramo-ink hover:bg-ramo-lime-hover"
+                  }`}
                 >
-                  {copied ? "✓ Copiada" : "Copiar"}
+                  {copied ? (
+                    <>
+                      <IconCheck className="h-4 w-4 shrink-0" />
+                      <span>Copiada</span>
+                    </>
+                  ) : (
+                    <>
+                      <IconCopy className="h-4 w-4 shrink-0" />
+                      <span>Copiar</span>
+                    </>
+                  )}
                 </button>
               </div>
             )}
 
             {revealed && hideCountdown !== null && (
-              <p className="text-center text-xs text-slate-500">
-                ⏱️ A senha será ocultada automaticamente em {hideCountdown}s.
+              <p className="tabular flex items-center justify-center gap-1.5 text-center text-xs text-ramo-muted">
+                <IconClock className="h-3.5 w-3.5 shrink-0 text-ramo-faint" />
+                <span>A senha será ocultada automaticamente em {hideCountdown}s.</span>
               </p>
             )}
 
-            <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/40 px-4 py-3 text-xs">
+            <div className="grid grid-cols-1 gap-3 rounded-xl border border-ramo-border bg-ramo-bg/70 px-4 py-3 text-xs min-[360px]:grid-cols-2">
               <div>
-                <span className="block text-slate-500">⏳ Expira em</span>
-                <span className="font-medium text-slate-200">
+                <span className="flex items-center gap-1 text-ramo-faint">
+                  <IconClock className="h-3.5 w-3.5 shrink-0" />
+                  <span>Expira em</span>
+                </span>
+                <span className="tabular mt-0.5 block font-medium text-ramo-fg">
                   {formatRemaining(EXPIRATION_MS - (now - state.createdAt))}
                 </span>
               </div>
-              <div className="text-right">
-                <span className="block text-slate-500">Criado em</span>
-                <span className="font-medium text-slate-200">
+              <div className="min-[360px]:text-right">
+                <span className="block text-ramo-faint">Criado em</span>
+                <span className="tabular mt-0.5 block font-medium text-ramo-fg">
                   {formatDateTime(state.createdAt)}
                 </span>
               </div>

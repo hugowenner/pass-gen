@@ -1,0 +1,47 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Category {
+  id    Int            @id @default(autoincrement())
+  name  String         @unique
+  links DownloadLink[]
+}
+
+model DownloadLink {
+  id          Int       @id @default(autoincrement())
+  name        String
+  description String
+  url         String    @unique
+  isFavorite  Boolean   @default(false)
+  categoryId  Int
+  category    Category  @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  tags        LinkTag[]
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([name])
+  @@index([createdAt])
+  @@index([isFavorite])
+}
+
+model Tag {
+  id    Int       @id @default(autoincrement())
+  name  String    @unique
+  links LinkTag[]
+}
+
+model LinkTag {
+  linkId Int
+  tagId  Int
+  link   DownloadLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  tag    Tag          @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([linkId, tagId])
+  @@index([tagId])
+}

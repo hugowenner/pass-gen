@@ -19,10 +19,10 @@ export default function QRCode({ value }: QRCodeProps) {
     if (!canvasRef.current) return;
 
     QRCodeLib.toCanvas(canvasRef.current, value, {
-      width: 200,
+      width: 196,
       margin: 1,
       color: {
-        dark: "#0f172a",
+        dark: "#0f0f10",
         light: "#ffffff",
       },
     }).catch(() => {
@@ -31,11 +31,11 @@ export default function QRCode({ value }: QRCodeProps) {
   }, [value]);
 
   if (error) {
-    return <p className="text-sm text-red-400">{error}</p>;
+    return <p className="text-sm text-ramo-critical-text">{error}</p>;
   }
 
   return (
-    <div className="flex justify-center rounded-xl bg-white p-3 shadow-inner shadow-black/10">
+    <div className="mx-auto inline-flex justify-center rounded-xl border border-ramo-border bg-white p-3 shadow-sm">
       <canvas ref={canvasRef} />
     </div>
   );

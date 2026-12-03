@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { generatePassword, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@/lib/password";
 import {
   EXPIRATION_MS,
@@ -12,12 +12,30 @@ import {
 } from "@/lib/crypto";
 import QRCode from "@/components/QRCode";
 import Toast, { ToastState } from "@/components/Toast";
+import {
+  IconCheck,
+  IconClock,
+  IconCopy,
+  IconExternalLink,
+  IconEye,
+  IconEyeOff,
+  IconLink,
+  IconLock,
+  IconQrCode,
+  IconRefresh,
+  IconShield,
+} from "@/components/Icons";
 
 const DEFAULT_SYMBOLS = "!@#$%&*+-_=?";
 
-function Spinner() {
+function Spinner({ dark = false }: { dark?: boolean }) {
   return (
-    <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+    <span
+      aria-hidden="true"
+      className={`h-4 w-4 animate-spin rounded-full border-2 ${
+        dark ? "border-ramo-ink/30 border-t-ramo-ink" : "border-white/30 border-t-white"
+      }`}
+    />
   );
 }
 
@@ -29,35 +47,44 @@ const STEPS = [
 
 function StepIndicator({ step }: { step: 1 | 2 | 3 }) {
   return (
-    <div className="mb-6 flex items-center justify-center">
-      {STEPS.map((s, i) => (
-        <div key={s.n} className="flex items-center">
-          <div className="flex items-center gap-1.5">
-            <span
-              className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold transition ${
-                step >= s.n ? "bg-brand-600 text-white" : "bg-slate-800 text-slate-500"
-              }`}
-            >
-              {s.n}
-            </span>
-            <span
-              className={`hidden text-xs font-medium sm:inline ${
-                step >= s.n ? "text-slate-200" : "text-slate-600"
-              }`}
-            >
-              {s.label}
-            </span>
+    <nav aria-label="Etapas" className="flex items-center justify-center">
+      {STEPS.map((s, i) => {
+        const completed = step > s.n;
+        const active = step === s.n;
+        return (
+          <div key={s.n} className="flex items-center">
+            <div className="flex items-center gap-2">
+              <span
+                className={`tabular flex h-6 w-6 items-center justify-center rounded-full border text-xs font-semibold transition ${
+                  completed
+                    ? "border-ramo-lime bg-ramo-lime text-ramo-ink"
+                    : active
+                      ? "border-ramo-lime bg-ramo-lime/15 text-ramo-lime"
+                      : "border-ramo-border bg-ramo-surface text-ramo-faint"
+                }`}
+              >
+                {completed ? <IconCheck className="h-3.5 w-3.5" /> : s.n}
+              </span>
+              <span
+                className={`text-xs font-medium ${
+                  active || completed ? "text-ramo-fg" : "text-ramo-faint"
+                } ${active ? "inline" : "hidden sm:inline"}`}
+              >
+                {s.label}
+              </span>
+            </div>
+            {i < STEPS.length - 1 && (
+              <span
+                aria-hidden="true"
+                className={`mx-2.5 h-px w-6 transition sm:w-10 ${
+                  step > s.n ? "bg-ramo-lime/60" : "bg-ramo-border"
+                }`}
+              />
+            )}
           </div>
-          {i < STEPS.length - 1 && (
-            <span
-              className={`mx-2 h-px w-6 sm:w-10 ${
-                step > s.n ? "bg-brand-600" : "bg-slate-800"
-              }`}
-            />
-          )}
-        </div>
-      ))}
-    </div>
+        );
+      })}
+    </nav>
   );
 }
 
@@ -78,6 +105,7 @@ export default function PasswordGenerator() {
   const [copiedField, setCopiedField] = useState<"senha" | "link" | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [toast, setToast] = useState<ToastState | null>(null);
+  const resultRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     if (!link) return;
@@ -106,6 +134,9 @@ export default function PasswordGenerator() {
       setRevealed(true);
       setLink(null);
       setLinkCreatedAt(null);
+      requestAnimationFrame(() => {
+        resultRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      });
     } catch (err) {
       notify("error", err instanceof Error ? err.message : "Erro ao gerar senha.");
     }
@@ -144,201 +175,360 @@ export default function PasswordGenerator() {
     }
   }
 
+  const sliderValue = Number.isFinite(length)
+    ? Math.min(Math.max(length, MIN_PASSWORD_LENGTH), MAX_PASSWORD_LENGTH)
+    : MIN_PASSWORD_LENGTH;
+
+  const charOptions = [
+    {
+      id: "opt-uppercase",
+      label: "Maiúsculas",
+      hint: "A–Z",
+      checked: uppercase,
+      onChange: setUppercase,
+    },
+    {
+      id: "opt-lowercase",
+      label: "Minúsculas",
+      hint: "a–z",
+      checked: lowercase,
+      onChange: setLowercase,
+    },
+    {
+      id: "opt-numbers",
+      label: "Números",
+      hint: "0–9",
+      checked: numbers,
+      onChange: setNumbers,
+    },
+    {
+      id: "opt-symbols",
+      label: "Especiais",
+      hint: "!@#",
+      checked: symbols,
+      onChange: setSymbols,
+    },
+  ];
+
   return (
     <div className="space-y-5">
-      <StepIndicator step={step} />
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight text-ramo-fg sm:text-2xl">
+            Gerador de senhas
+          </h1>
+          <p className="mt-0.5 text-sm text-ramo-muted">
+            Gere senhas fortes e compartilhe via link criptografado no navegador.
+          </p>
+        </div>
+        <StepIndicator step={step} />
+      </div>
 
-      <section className="rounded-2xl border border-slate-800/80 bg-slate-900/60 p-6 shadow-xl shadow-black/20 backdrop-blur-xl sm:p-8">
-        <h2 className="mb-6 text-sm font-semibold uppercase tracking-wider text-slate-400">
-          Gerador de senha
-        </h2>
-
+      {/* Área principal de geração */}
+      <section className="ramo-glass-card rounded-2xl p-5 sm:p-6">
         <div className="space-y-5">
-          <div>
-            <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-slate-500">
-              Nome da empresa
-            </label>
+          {/* Comprimento da senha */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <label
+                htmlFor="password-length"
+                className="text-sm font-medium text-ramo-fg"
+              >
+                Tamanho da senha
+              </label>
+              <div className="flex items-center gap-2">
+                <span className="tabular text-xs text-ramo-faint">
+                  {MIN_PASSWORD_LENGTH}–{MAX_PASSWORD_LENGTH}
+                </span>
+                <input
+                  id="password-length"
+                  type="number"
+                  min={MIN_PASSWORD_LENGTH}
+                  max={MAX_PASSWORD_LENGTH}
+                  value={length}
+                  onChange={(e) => setLength(Number(e.target.value))}
+                  className="tabular h-9 w-20 rounded-lg border border-ramo-border-strong bg-ramo-bg px-2.5 text-center font-mono text-sm font-semibold text-ramo-fg outline-none transition hover:border-ramo-faint focus:border-ramo-lime focus:ring-2 focus:ring-ramo-lime/25"
+                />
+              </div>
+            </div>
             <input
-              type="text"
-              value={empresa}
-              onChange={(e) => setEmpresa(e.target.value)}
-              placeholder="Ex: Empresa"
-              className="w-full rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-2.5 text-sm text-slate-100 placeholder:text-slate-600 outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-slate-500">
-              Identificação <span className="normal-case text-slate-600">(opcional)</span>
-            </label>
-            <input
-              type="text"
-              value={identificacao}
-              onChange={(e) => setIdentificacao(e.target.value)}
-              placeholder="Ex: Servidor SAP"
-              className="w-full rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-2.5 text-sm text-slate-100 placeholder:text-slate-600 outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-slate-500">
-              Tamanho da senha
-            </label>
-            <input
-              type="number"
+              type="range"
+              aria-label="Ajustar tamanho da senha"
               min={MIN_PASSWORD_LENGTH}
               max={MAX_PASSWORD_LENGTH}
-              value={length}
+              value={sliderValue}
               onChange={(e) => setLength(Number(e.target.value))}
-              className="w-full rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-2.5 text-sm text-slate-100 outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30"
+              className="ramo-range w-full cursor-pointer"
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
-            <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2.5 text-sm text-slate-300 transition hover:border-slate-700">
-              <input
-                type="checkbox"
-                checked={uppercase}
-                onChange={(e) => setUppercase(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-700 bg-slate-900 accent-brand-500"
-              />
-              Maiúsculas
-            </label>
-            <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2.5 text-sm text-slate-300 transition hover:border-slate-700">
-              <input
-                type="checkbox"
-                checked={lowercase}
-                onChange={(e) => setLowercase(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-700 bg-slate-900 accent-brand-500"
-              />
-              Minúsculas
-            </label>
-            <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2.5 text-sm text-slate-300 transition hover:border-slate-700">
-              <input
-                type="checkbox"
-                checked={numbers}
-                onChange={(e) => setNumbers(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-700 bg-slate-900 accent-brand-500"
-              />
-              Números
-            </label>
-            <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2.5 text-sm text-slate-300 transition hover:border-slate-700">
-              <input
-                type="checkbox"
-                checked={symbols}
-                onChange={(e) => setSymbols(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-700 bg-slate-900 accent-brand-500"
-              />
-              Especiais
-            </label>
+          {/* Tipos de caracteres */}
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium text-ramo-fg">
+              Tipos de caracteres
+            </legend>
+            <div className="grid grid-cols-1 gap-2 min-[340px]:grid-cols-2 sm:gap-2.5">
+              {charOptions.map((opt) => (
+                <label
+                  key={opt.id}
+                  htmlFor={opt.id}
+                  className={`ramo-press flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-[10px] border px-3 py-2 text-sm transition focus-within:ring-2 focus-within:ring-ramo-lime/35 ${
+                    opt.checked
+                      ? "border-ramo-lime/55 bg-ramo-lime/10 text-ramo-fg"
+                      : "border-ramo-border-strong bg-ramo-bg/60 text-ramo-muted hover:border-ramo-faint"
+                  }`}
+                >
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <input
+                      id={opt.id}
+                      type="checkbox"
+                      checked={opt.checked}
+                      onChange={(e) => opt.onChange(e.target.checked)}
+                      className="h-4 w-4 shrink-0 rounded border-ramo-border-strong bg-ramo-surface accent-[#a3e635]"
+                    />
+                    <span className="truncate font-medium">{opt.label}</span>
+                  </span>
+                  <span className="shrink-0 font-mono text-xs text-ramo-faint">
+                    {opt.hint}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          {/* Identificação opcional para o compartilhamento */}
+          <div className="border-t border-ramo-border pt-4">
+            <p className="mb-3 text-xs font-medium uppercase tracking-wider text-ramo-faint">
+              Identificação para compartilhamento
+            </p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="empresa-input"
+                  className="mb-1.5 block text-sm font-medium text-ramo-fg"
+                >
+                  Nome da empresa
+                </label>
+                <input
+                  id="empresa-input"
+                  type="text"
+                  value={empresa}
+                  onChange={(e) => setEmpresa(e.target.value)}
+                  placeholder="Ex: Empresa"
+                  className="h-11 w-full rounded-[10px] border border-ramo-border-strong bg-ramo-bg/80 px-3.5 text-sm text-ramo-fg placeholder:text-ramo-faint outline-none transition hover:border-ramo-faint focus:border-ramo-lime focus:ring-2 focus:ring-ramo-lime/25"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="identificacao-input"
+                  className="mb-1.5 block text-sm font-medium text-ramo-fg"
+                >
+                  Identificação{" "}
+                  <span className="font-normal text-ramo-faint">(opcional)</span>
+                </label>
+                <input
+                  id="identificacao-input"
+                  type="text"
+                  value={identificacao}
+                  onChange={(e) => setIdentificacao(e.target.value)}
+                  placeholder="Ex: Servidor SAP"
+                  className="h-11 w-full rounded-[10px] border border-ramo-border-strong bg-ramo-bg/80 px-3.5 text-sm text-ramo-fg placeholder:text-ramo-faint outline-none transition hover:border-ramo-faint focus:border-ramo-lime focus:ring-2 focus:ring-ramo-lime/25"
+                />
+              </div>
+            </div>
           </div>
 
           <button
+            type="button"
             onClick={handleGenerate}
-            className="w-full rounded-xl bg-brand-600 py-2.5 text-sm font-semibold text-white shadow-lg shadow-brand-600/20 transition hover:bg-brand-500 hover:shadow-brand-500/30 active:scale-[0.99]"
+            className="ramo-press flex h-11 w-full items-center justify-center gap-2 rounded-[10px] bg-ramo-lime px-5 text-sm font-semibold text-ramo-ink shadow-sm transition hover:bg-ramo-lime-hover"
           >
-            Gerar Senha
+            <IconRefresh className="h-4 w-4 shrink-0" />
+            <span>Gerar Senha</span>
           </button>
         </div>
       </section>
 
+      {/* Destaque para a senha gerada + ação de cópia integrada */}
       {senha && (
-        <section className="animate-fade-in space-y-4 rounded-2xl border border-slate-800/80 bg-slate-900/60 p-6 shadow-xl shadow-black/20 backdrop-blur-xl sm:p-8">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">
-            Senha gerada
-          </h2>
+        <section
+          ref={resultRef}
+          aria-live="polite"
+          className="animate-fade-up ramo-glass-card space-y-4 rounded-2xl border-ramo-lime/35 p-5 sm:p-6"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-ramo-fg">Senha gerada</h2>
+            <span className="tabular inline-flex items-center gap-1.5 rounded-full border border-ramo-lime/35 bg-ramo-lime/10 px-2.5 py-0.5 text-xs font-medium text-ramo-lime">
+              <IconShield className="h-3.5 w-3.5 shrink-0" />
+              <span>{senha.length} caracteres</span>
+            </span>
+          </div>
 
-          <code className="block break-all rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3 font-mono text-lg tracking-wide text-brand-300 shadow-inner shadow-black/30">
-            {revealed ? senha : "•".repeat(Math.max(senha.length, 12))}
-          </code>
+          <div className="overflow-hidden rounded-xl border border-ramo-border-strong bg-ramo-bg">
+            <div className="px-4 py-3.5">
+              <code className="block break-all font-mono text-base leading-relaxed tracking-wide text-ramo-lime sm:text-lg">
+                {revealed ? senha : "•".repeat(Math.max(senha.length, 12))}
+              </code>
+            </div>
 
-          <div className="flex gap-2.5">
-            <button
-              onClick={() => setRevealed((v) => !v)}
-              className="flex-1 rounded-xl border border-slate-700 bg-slate-800/60 py-2.5 text-sm font-medium text-slate-200 transition hover:bg-slate-800 active:scale-[0.99]"
-            >
-              {revealed ? "👁 Ocultar" : "👁 Mostrar"}
-            </button>
-            <button
-              onClick={() => handleCopy("senha", senha)}
-              className="flex-1 rounded-xl border border-slate-700 bg-slate-800/60 py-2.5 text-sm font-medium text-slate-200 transition hover:bg-slate-800 active:scale-[0.99]"
-            >
-              {copiedField === "senha" ? "✓ Copiado" : "Copiar"}
-            </button>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ramo-border bg-ramo-surface/70 px-3 py-2.5">
+              <span className="text-xs text-ramo-muted">
+                {revealed ? "Visível na tela" : "Oculta"}
+              </span>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRevealed((v) => !v)}
+                  aria-pressed={!revealed}
+                  className="ramo-press inline-flex h-9 items-center gap-1.5 rounded-lg border border-ramo-border-strong bg-ramo-raised px-3 text-xs font-medium text-ramo-fg transition hover:border-ramo-faint hover:bg-[#262626] sm:text-sm"
+                >
+                  {revealed ? (
+                    <>
+                      <IconEyeOff className="h-4 w-4 shrink-0 text-ramo-muted" />
+                      <span>Ocultar</span>
+                    </>
+                  ) : (
+                    <>
+                      <IconEye className="h-4 w-4 shrink-0 text-ramo-muted" />
+                      <span>Mostrar</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleCopy("senha", senha)}
+                  className={`ramo-press inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition sm:text-sm ${
+                    copiedField === "senha"
+                      ? "border border-ramo-success/50 bg-ramo-success/15 text-ramo-success"
+                      : "bg-ramo-lime text-ramo-ink hover:bg-ramo-lime-hover"
+                  }`}
+                >
+                  {copiedField === "senha" ? (
+                    <>
+                      <IconCheck className="h-4 w-4 shrink-0" />
+                      <span>Copiado</span>
+                    </>
+                  ) : (
+                    <>
+                      <IconCopy className="h-4 w-4 shrink-0" />
+                      <span>Copiar</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
           </div>
 
           {!link && (
-            <>
+            <div className="space-y-2.5 pt-1">
               <button
+                type="button"
                 onClick={handleCreateLink}
                 disabled={creatingLink}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-600 py-2.5 text-sm font-semibold text-white shadow-lg shadow-brand-600/20 transition hover:bg-brand-500 hover:shadow-brand-500/30 disabled:cursor-not-allowed disabled:opacity-60"
+                className="ramo-press flex h-11 w-full items-center justify-center gap-2 rounded-[10px] border border-ramo-border-strong bg-ramo-raised px-4 text-sm font-semibold text-ramo-fg transition hover:border-ramo-lime/60 hover:bg-[#242424] disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {creatingLink && <Spinner />}
-                {creatingLink ? "Criptografando..." : "Criar Link Seguro"}
+                {creatingLink ? (
+                  <Spinner />
+                ) : (
+                  <IconLock className="h-4 w-4 shrink-0 text-ramo-lime" />
+                )}
+                <span>{creatingLink ? "Criptografando..." : "Criar Link Seguro"}</span>
               </button>
-              <p className="text-center text-xs text-slate-500">
-                🔒 A senha é protegida e só será exibida após abrir o link.
+              <p className="flex items-center justify-center gap-1.5 text-center text-xs text-ramo-muted">
+                <IconLock className="h-3.5 w-3.5 shrink-0 text-ramo-faint" />
+                <span>A senha é protegida e só será exibida após abrir o link.</span>
               </p>
-            </>
+            </div>
           )}
         </section>
       )}
 
+      {/* Link seguro + QR Code */}
       {link && linkCreatedAt && (
-        <>
-          <section className="animate-fade-in space-y-3 rounded-2xl border border-slate-800/80 bg-slate-900/60 p-6 shadow-xl shadow-black/20 backdrop-blur-xl sm:p-8">
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">
-              Link seguro criado
-            </h2>
+        <div className="animate-fade-up space-y-4">
+          <section className="ramo-glass-card space-y-4 rounded-2xl p-5 sm:p-6">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-ramo-fg">
+                <IconLink className="h-4 w-4 shrink-0 text-ramo-lime" />
+                <span>Link seguro criado</span>
+              </h2>
+              <span className="inline-flex items-center gap-1 rounded-full border border-ramo-success/35 bg-ramo-success/10 px-2.5 py-0.5 text-xs font-medium text-ramo-success">
+                <IconCheck className="h-3 w-3 shrink-0" />
+                <span>Ativo</span>
+              </span>
+            </div>
 
             <a
               href={link}
               target="_blank"
               rel="noopener noreferrer"
-              className="block break-all rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3 font-mono text-xs text-brand-300 shadow-inner shadow-black/30 transition hover:border-brand-600/50"
+              className="group flex items-center justify-between gap-3 rounded-xl border border-ramo-border-strong bg-ramo-bg px-4 py-3 font-mono text-xs text-ramo-lime transition hover:border-ramo-lime/60"
             >
-              {truncateLink(link)}
+              <span className="min-w-0 break-all">{truncateLink(link)}</span>
+              <IconExternalLink className="h-4 w-4 shrink-0 text-ramo-muted transition group-hover:text-ramo-lime" />
             </a>
 
             <button
+              type="button"
               onClick={() => handleCopy("link", link)}
-              className="w-full rounded-xl bg-brand-600 py-2.5 text-sm font-semibold text-white shadow-lg shadow-brand-600/20 transition hover:bg-brand-500 hover:shadow-brand-500/30 active:scale-[0.99]"
+              className={`ramo-press flex h-11 w-full items-center justify-center gap-2 rounded-[10px] px-4 text-sm font-semibold transition ${
+                copiedField === "link"
+                  ? "border border-ramo-success/50 bg-ramo-success/15 text-ramo-success"
+                  : "bg-ramo-lime text-ramo-ink hover:bg-ramo-lime-hover"
+              }`}
             >
-              {copiedField === "link" ? "✓ Link copiado" : "Copiar Link"}
+              {copiedField === "link" ? (
+                <>
+                  <IconCheck className="h-4 w-4 shrink-0" />
+                  <span>Link copiado</span>
+                </>
+              ) : (
+                <>
+                  <IconCopy className="h-4 w-4 shrink-0" />
+                  <span>Copiar Link</span>
+                </>
+              )}
             </button>
 
-            <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/40 px-4 py-3 text-xs">
+            <div className="grid grid-cols-1 gap-3 rounded-xl border border-ramo-border bg-ramo-bg/70 px-4 py-3 text-xs min-[360px]:grid-cols-2">
               <div>
-                <span className="block text-slate-500">⏳ Expira em</span>
-                <span className="font-medium text-slate-200">
+                <span className="flex items-center gap-1 text-ramo-faint">
+                  <IconClock className="h-3.5 w-3.5 shrink-0" />
+                  <span>Expira em</span>
+                </span>
+                <span className="tabular mt-0.5 block font-medium text-ramo-fg">
                   {formatRemaining(EXPIRATION_MS - (now - linkCreatedAt))}
                 </span>
               </div>
-              <div className="text-right">
-                <span className="block text-slate-500">Criado em</span>
-                <span className="font-medium text-slate-200">
+              <div className="min-[360px]:text-right">
+                <span className="block text-ramo-faint">Criado em</span>
+                <span className="tabular mt-0.5 block font-medium text-ramo-fg">
                   {formatDateTime(linkCreatedAt)}
                 </span>
               </div>
             </div>
           </section>
 
-          <section className="animate-fade-in space-y-3 rounded-2xl border border-slate-800/80 bg-slate-900/60 p-6 text-center shadow-xl shadow-black/20 backdrop-blur-xl sm:p-8">
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">
-              📱 QR Code
+          <section className="ramo-glass-card space-y-3 rounded-2xl p-5 text-center sm:p-6">
+            <h2 className="flex items-center justify-center gap-2 text-sm font-semibold text-ramo-fg">
+              <IconQrCode className="h-4 w-4 shrink-0 text-ramo-lime" />
+              <span>QR Code</span>
             </h2>
             <QRCode value={link} />
-            <p className="text-xs text-slate-500">Escanear para abrir</p>
+            <p className="text-xs text-ramo-muted">Escanear para abrir</p>
           </section>
 
           <button
+            type="button"
             onClick={handleReset}
-            className="w-full rounded-xl border border-slate-800 bg-slate-900/60 py-2.5 text-sm font-medium text-slate-300 transition hover:bg-slate-800"
+            className="ramo-press flex h-11 w-full items-center justify-center rounded-[10px] border border-ramo-border-strong bg-ramo-surface text-sm font-medium text-ramo-fg transition hover:border-ramo-faint hover:bg-ramo-raised"
           >
             Criar nova senha
           </button>
-        </>
+        </div>
       )}
 
       <Toast toast={toast} />

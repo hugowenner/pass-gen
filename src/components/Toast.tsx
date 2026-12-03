@@ -1,5 +1,7 @@
 "use client";
 
+import { IconAlert, IconCheck } from "@/components/Icons";
+
 export type ToastKind = "success" | "error";
 
 export interface ToastState {
@@ -14,18 +16,26 @@ interface ToastProps {
 export default function Toast({ toast }: ToastProps) {
   if (!toast) return null;
 
-  const styles =
-    toast.kind === "success"
-      ? "border-emerald-500/30 bg-emerald-950/80 text-emerald-300"
-      : "border-red-500/30 bg-red-950/80 text-red-300";
+  const isSuccess = toast.kind === "success";
 
   return (
     <div
-      className={`animate-fade-in fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-xl border px-4 py-2.5 text-sm font-medium shadow-xl shadow-black/30 backdrop-blur-xl ${styles}`}
+      className="animate-fade-up pointer-events-none fixed inset-x-0 bottom-5 z-50 flex justify-center px-4"
       role="status"
+      aria-live="polite"
     >
-      {toast.kind === "success" ? "✓ " : "⚠ "}
-      {toast.message}
+      <div
+        className={`pointer-events-auto flex w-full max-w-sm items-center gap-2.5 rounded-lg border bg-ramo-raised px-4 py-3 text-sm font-medium text-ramo-fg shadow-ramo-overlay ${
+          isSuccess ? "border-ramo-success/40" : "border-ramo-critical/45"
+        }`}
+      >
+        {isSuccess ? (
+          <IconCheck className="h-4 w-4 shrink-0 text-ramo-success" />
+        ) : (
+          <IconAlert className="h-4 w-4 shrink-0 text-ramo-critical-text" />
+        )}
+        <span className="min-w-0 flex-1">{toast.message}</span>
+      </div>
     </div>
   );
 }
